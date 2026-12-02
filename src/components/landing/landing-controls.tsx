@@ -90,7 +90,9 @@ export function LandingHeader() {
           >
             <ThemeIcons />
           </button>
-          <Link href="/workspace/start?next=%2Fdashboard" className="landing-primary-button hidden h-10 items-center justify-center rounded-full px-5 text-sm font-semibold lg:inline-flex">Start learning <span aria-hidden="true" className="ml-2">→</span></Link>
+          <Link href="/auth/login" className="hidden px-2 text-sm font-semibold text-[#6745C4] lg:inline-flex">Sign in</Link>
+          <Link href="/auth/register" className="landing-primary-button hidden h-10 items-center justify-center rounded-full px-4 text-sm font-semibold lg:inline-flex">Create account</Link>
+          <Link href="/workspace/start?next=%2Fdashboard" className="landing-primary-button hidden h-10 items-center justify-center rounded-full px-4 text-sm font-semibold lg:inline-flex">Start learning</Link>
           <button
             type="button"
             onClick={() => setMenuOpen((open) => !open)}
@@ -114,6 +116,8 @@ export function LandingHeader() {
               <button type="button" onClick={toggleTheme} className="landing-theme-button inline-flex h-11 w-12 items-center justify-center rounded-xl border border-[var(--lm-border)]" aria-label="Toggle color theme">
                 <ThemeIcons />
               </button>
+              <Link href="/auth/login" onClick={closeMenu} className="inline-flex h-11 items-center justify-center rounded-xl border border-[var(--lm-border)] px-4 text-sm font-semibold">Sign in</Link>
+              <Link href="/auth/register" onClick={closeMenu} className="landing-primary-button inline-flex h-11 flex-1 items-center justify-center rounded-xl text-sm font-semibold">Create account</Link>
               <Link href="/workspace/start?next=%2Fdashboard" onClick={closeMenu} className="landing-primary-button inline-flex h-11 flex-1 items-center justify-center rounded-xl text-sm font-semibold">Start learning <span aria-hidden="true" className="ml-2">→</span></Link>
             </div>
           </div>

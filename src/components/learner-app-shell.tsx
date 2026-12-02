@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { Logo } from "@/components/logo";
+import { logoutLearnerAction } from "@/lib/actions/auth";
 
 const navigation = [
   {
@@ -108,7 +109,7 @@ function UserAvatar({ name }: { name: string }) {
   return <span className="learner-avatar" aria-hidden="true">{initials}</span>;
 }
 
-function LearnerSidebar({ name, onNavigate }: { name: string; onNavigate?: () => void }) {
+function LearnerSidebar({ name, onNavigate, authenticated }: { name: string; onNavigate?: () => void; authenticated?: boolean }) {
   const pathname = usePathname();
   const [currentHash, setCurrentHash] = useState("");
 
@@ -153,16 +154,14 @@ function LearnerSidebar({ name, onNavigate }: { name: string; onNavigate?: () =>
         ))}
       </nav>
       <div className="learner-sidebar-bottom">
-        <Link href="/profile" prefetch={false} className="learner-profile-link" onClick={onNavigate}>
+          <Link href={authenticated ? "/account" : "/profile"} prefetch={false} className="learner-profile-link" onClick={onNavigate}>
           <UserAvatar name={name} />
           <span className="min-w-0">
             <span className="learner-profile-name">{name}</span>
-            <span className="learner-profile-role">Guest workspace</span>
+            <span className="learner-profile-role">{authenticated ? "Learner account" : "Guest workspace"}</span>
           </span>
         </Link>
-        <Link className="learner-signout" href="/workspace/start?new=1&amp;next=%2Fdashboard" onClick={onNavigate}>
-          <span>Start a new workspace</span>
-        </Link>
+        {authenticated ? <form action={logoutLearnerAction}><button className="learner-signout w-full text-left" type="submit">Sign out</button></form> : <Link className="learner-signout" href="/workspace/start?new=1&amp;next=%2Fdashboard" onClick={onNavigate}><span>Start a new workspace</span></Link>}
         <p className="learner-powered">Powered by JoLight Technologies.</p>
       </div>
     </>
@@ -172,9 +171,11 @@ function LearnerSidebar({ name, onNavigate }: { name: string; onNavigate?: () =>
 export function LearnerAppShell({
   children,
   learnerName = "Learner",
+  authenticated = false,
 }: {
   children: React.ReactNode;
   learnerName?: string;
+  authenticated?: boolean;
 }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -213,7 +214,7 @@ export function LearnerAppShell({
   return (
     <div className="learner-app-shell min-h-screen">
       <aside className="learner-sidebar hidden lg:flex" aria-label="Learner sidebar">
-        <LearnerSidebar name={learnerName} />
+        <LearnerSidebar name={learnerName} authenticated={authenticated} />
       </aside>
 
       <div className="learner-mobile-bar lg:hidden">
@@ -245,7 +246,7 @@ export function LearnerAppShell({
                 <X size={19} aria-hidden="true" />
               </button>
             </div>
-            <LearnerSidebar name={learnerName} onNavigate={() => setMenuOpen(false)} />
+            <LearnerSidebar name={learnerName} authenticated={authenticated} onNavigate={() => setMenuOpen(false)} />
           </aside>
         </div>
       )}
@@ -269,9 +270,9 @@ export function LearnerAppShell({
               </summary>
               <div className="learner-profile-dropdown">
                 <p className="learner-dropdown-name">{learnerName}</p>
-                <p className="learner-dropdown-role">Guest workspace</p>
-                <Link href="/profile" prefetch={false}>Profile and settings</Link>
-                <Link href="/workspace/start?new=1&amp;next=%2Fdashboard" prefetch={false}>Start a new workspace</Link>
+                <p className="learner-dropdown-role">{authenticated ? "Learner account" : "Guest workspace"}</p>
+                <Link href={authenticated ? "/account" : "/profile"} prefetch={false}>{authenticated ? "Account profile" : "Profile and settings"}</Link>
+                {authenticated ? <form action={logoutLearnerAction}><button type="submit" className="text-left">Sign out</button></form> : <Link href="/workspace/start?new=1&amp;next=%2Fdashboard" prefetch={false}>Start a new workspace</Link>}
               </div>
             </details>
           </div>

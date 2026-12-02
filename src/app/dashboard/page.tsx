@@ -19,24 +19,43 @@ import {
   RecommendationPanel,
 } from "@/components/dashboard-overview";
 import { DashboardCommunityPreview } from "@/components/dashboard-community-preview";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { claimWorkspaceAction } from "@/lib/actions/auth";
+import Link from "next/link";
+import { hasVerifiedEmail } from "@/lib/auth/session";
 
-export default async function DashboardPage() {
-  const { supabase, user } = await requireGuestWorkspace();
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ claim?: string }> }) {
+  const { claim } = await searchParams;
+  const workspaceContext = await requireGuestWorkspace();
+  const { supabase, user } = workspaceContext;
+  const auth = await createSupabaseServerClient();
+  const { data: { user: authUser } } = await auth.auth.getUser();
+  const { data: learnerProfile } = hasVerifiedEmail(authUser)
+    ? await auth.from("learner_profiles").select("full_name,email").eq("user_id", authUser.id).maybeSingle()
+    : { data: null };
   const { data: workspace } = await supabase
     .from("guest_workspaces")
     .select("display_name")
     .eq("id", user.id)
     .maybeSingle();
-  const name = workspace?.display_name ?? "Learner";
+  const name = learnerProfile?.full_name ?? workspace?.display_name ?? "Learner";
   const [overview, gamification] = await Promise.all([
     loadDashboardOverview(supabase, user.id),
     loadGamificationDashboardSafely(supabase, user.id),
   ]);
 
   return (
-    <AppShell learnerName={name}>
+    <AppShell learnerName={name} authenticated={hasVerifiedEmail(authUser)}>
       <div className="dashboard-home space-y-6">
         <DashboardWelcome name={name.split(" ")[0]} />
+        {claim === "success" && <Card role="status" className="p-4 text-sm text-emerald-800">Your existing learning workspace is now connected to your learner account.</Card>}
+        {claim === "failed" && <Card role="alert" className="p-4 text-sm text-red-700">The workspace could not be connected. Your guest workspace is still available; please retry.</Card>}
+        {claim === "missing" && <Card role="status" className="p-4 text-sm text-[#6745C4]">There is no guest workspace capability in this browser to connect.</Card>}
+        {hasVerifiedEmail(authUser) && <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+          <div><p className="font-semibold text-[#35216B]">Learner account</p><p className="text-sm text-[#77758A]">{learnerProfile?.email ?? authUser.email}</p></div>
+          <Link href="/account" className="text-sm font-semibold text-[#6745C4]">View profile</Link>
+          {workspaceContext.isGuest && <form action={claimWorkspaceAction}><button className="rounded-xl border border-[#DDD8EF] px-3 py-2 text-sm font-semibold text-[#35216B]">Connect this workspace</button></form>}
+        </Card>}
         {overview && (
           <>
             <DashboardStats data={overview} gamification={gamification?.data ?? null} />

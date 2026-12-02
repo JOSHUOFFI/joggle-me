@@ -1,7 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
-import { STORAGE_BUCKET } from "@/lib/materials/files";
+import {
+  cleanWorkspaceStorageQueue,
+  type WorkspaceStorageCleanupItem,
+} from "@/lib/guest-workspace-retention";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -23,7 +26,7 @@ export async function GET(request: NextRequest) {
 
   const supabase = createAdminSupabaseClient();
   const expiredBefore = new Date().toISOString();
-  const { data: workspaces, error: workspaceError } = await supabase
+  const { data: candidates, error: workspaceError } = await supabase
     .from("guest_workspaces")
     .select("id")
     .lt("expires_at", expiredBefore)
@@ -34,51 +37,52 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ message: "Retention cleanup is unavailable." }, { status: 503, headers: { "Cache-Control": "no-store" } });
   }
 
-  let deleted = 0;
+  const preparedWorkspaceIds = new Set<string>();
   let failed = 0;
-  for (const workspace of workspaces ?? []) {
-    const { data: documents, error: documentsError } = await supabase
-      .from("learning_documents")
-      .select("object_key")
-      .eq("user_id", workspace.id);
-    if (documentsError) {
+  for (const workspace of candidates ?? []) {
+    const { data, error } = await supabase.rpc("prepare_expired_guest_workspace_cleanup", {
+      p_workspace_id: workspace.id,
+      p_expired_before: expiredBefore,
+    });
+    if (error) {
       failed += 1;
       continue;
     }
-
-    const objectKeys = [...new Set((documents ?? []).map((document) => document.object_key))];
-    if (objectKeys.some((key) => !key.startsWith(`${workspace.id}/`))) {
-      failed += 1;
-      continue;
+    if (data?.some((row: { workspace_id: string }) => row.workspace_id === workspace.id)) {
+      preparedWorkspaceIds.add(workspace.id);
     }
-
-    let storageFailed = false;
-    for (let offset = 0; offset < objectKeys.length; offset += 100) {
-      const { error } = await supabase.storage.from(STORAGE_BUCKET).remove(objectKeys.slice(offset, offset + 100));
-      if (error) {
-        storageFailed = true;
-        break;
-      }
-    }
-    if (storageFailed) {
-      failed += 1;
-      continue;
-    }
-
-    const { data: removed, error: deleteError } = await supabase
-      .from("guest_workspaces")
-      .delete()
-      .eq("id", workspace.id)
-      .lt("expires_at", expiredBefore)
-      .select("id");
-    if (deleteError) {
-      failed += 1;
-      continue;
-    }
-    if (removed?.length) deleted += 1;
   }
 
-  return NextResponse.json({ examined: workspaces?.length ?? 0, deleted, failed }, {
+  const { data: pendingItems, error: queueError } = await supabase
+    .from("guest_workspace_storage_cleanup_queue")
+    .select("workspace_id,object_key")
+    .order("queued_at", { ascending: true })
+    .limit(1_000);
+  if (queueError) {
+    return NextResponse.json({ message: "Retention cleanup is unavailable." }, { status: 503, headers: { "Cache-Control": "no-store" } });
+  }
+
+  const queueByWorkspace = new Map<string, string[]>();
+  for (const item of (pendingItems ?? []) as WorkspaceStorageCleanupItem[]) {
+    const keys = queueByWorkspace.get(item.workspace_id) ?? [];
+    keys.push(item.object_key);
+    queueByWorkspace.set(item.workspace_id, keys);
+  }
+
+  const failedWorkspaceIds = new Set<string>();
+  const cleanedWorkspaceIds = new Set<string>();
+  for (const [workspaceId, objectKeys] of queueByWorkspace) {
+    if (await cleanWorkspaceStorageQueue(supabase, workspaceId, objectKeys)) {
+      cleanedWorkspaceIds.add(workspaceId);
+    } else {
+      failedWorkspaceIds.add(workspaceId);
+    }
+  }
+
+  const deletedWorkspaceIds = new Set([...preparedWorkspaceIds, ...cleanedWorkspaceIds]);
+  for (const workspaceId of failedWorkspaceIds) deletedWorkspaceIds.delete(workspaceId);
+
+  return NextResponse.json({ examined: candidates?.length ?? 0, deleted: deletedWorkspaceIds.size, failed: failed + failedWorkspaceIds.size }, {
     headers: { "Cache-Control": "no-store" },
   });
 }
